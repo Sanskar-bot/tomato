@@ -3,6 +3,7 @@
 **Know where your food is, and why.** Order dispatch and live tracking for a city doing 50,000 orders a day.
 
 - **Live link:** _add your Render URL here after deploy_ (API docs at `/docs`, safety proof at `/api/ops/safety`)
+- **Architecture:** see [ARCHITECTURE.md](ARCHITECTURE.md) for how the parts fit together.
 - **Stack:** FastAPI, PostgreSQL (source of truth), Redis (rider positions, job queues, pub/sub), a separate dispatch worker process, plain JavaScript + Leaflet/OpenStreetMap front end served by the same app.
 
 ## Architecture

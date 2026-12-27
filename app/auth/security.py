@@ -39,7 +39,11 @@ async def current_user(request: Request) -> dict:
     if claims.get("scope"):
         # Stream tokens only open one tracking stream; they are not API tokens.
         raise AppError(401, "UNAUTHORIZED", "This token only works for the tracking stream.")
-    return {"id": int(claims["sub"]), "role": claims["role"]}
+    return {"id": int(claims["sub"]), "role": claims["role"], "demo": bool(claims.get("demo"))}
+
+
+def is_demo_email(email: str | None) -> bool:
+    return (email or "").endswith(config.DEMO_EMAIL_DOMAIN)
 
 
 def require(*roles):

@@ -1,5 +1,10 @@
 """The order state machine. Every status change in the system goes through apply_transition."""
 import json
+import logging
+
+from redis.exceptions import RedisError
+
+from app import config
 
 from app.errors import AppError
 from app.tracking import live
@@ -15,6 +20,7 @@ TRANSITIONS = {
     ("ACCEPTED", "CANCELLED"): {"restaurant", "admin"},
     ("READY", "CANCELLED"): {"admin"},
 }
+log = logging.getLogger("tomato.orders")
 STATUSES = ["PLACED", "ACCEPTED", "READY", "PICKED_UP", "DELIVERED", "CANCELLED"]
 
 
@@ -74,6 +80,11 @@ async def apply_transition(pool, cache, order_id: int, user: dict, to_status: st
         if not row:
             raise AppError(404, "ORDER_NOT_FOUND", f"No order with id {order_id}.")
         check_can_view(user, row)
+        if user.get("demo") and user["role"] == "admin":
+            # The public demo admin may only touch orders at demo restaurants.
+            rest_email = await conn.fetchval("SELECT coalesce(email, '') FROM users WHERE id=$1", row["restaurant_id"])
+            if not rest_email.endswith(config.DEMO_EMAIL_DOMAIN):
+                raise AppError(403, "DEMO_ADMIN_LIMITED", "The demo admin can only change demo restaurant orders.")
         current = row["status"]
         roles = TRANSITIONS.get((current, to_status))
         if not roles or user["role"] not in roles:
@@ -98,7 +109,11 @@ async def apply_transition(pool, cache, order_id: int, user: dict, to_status: st
             await conn.execute(
                 "UPDATE offers SET status='void', responded_at=now() WHERE order_id=$1 AND status='pending'", order_id)
     order = order_json(updated)
-    await after_status_change(pool, cache, order)
+    try:
+        await after_status_change(pool, cache, order)
+    except RedisError:
+        # Already committed in Postgres; the sweeper re-queues READY orders and rebuilds rider sets.
+        log.exception("redis follow-up failed after order=%s -> %s", order_id, to_status)
     return order
 
 

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from app import config
-from app.auth.security import check_password, current_user, make_token
+from app.auth.security import check_password, current_user, is_demo_email, make_token
 from app.errors import AppError
 from app.ratelimit import client_ip, limit
 
@@ -22,10 +22,10 @@ class DemoIn(BaseModel):
 async def login(body: LoginIn, request: Request):
     await limit(request, "login", client_ip(request), config.RATE_LOGIN_PER_MINUTE)
     row = await request.app.state.pool.fetchrow(
-        "SELECT id, role, name, password_hash FROM users WHERE email = $1", body.email.lower())
+        "SELECT id, role, name, email, password_hash FROM users WHERE email = $1", body.email.lower())
     if not row or not check_password(body.password, row["password_hash"]):
         raise AppError(401, "BAD_CREDENTIALS", "Email or password is wrong. Check both and try again.")
-    return {"token": make_token(row["id"], row["role"]),
+    return {"token": make_token(row["id"], row["role"], demo=is_demo_email(row["email"])),
             "user": {"id": row["id"], "role": row["role"], "name": row["name"]}}
 
 
@@ -39,7 +39,7 @@ async def demo_login(body: DemoIn, request: Request):
         "SELECT id, role, name FROM users WHERE email = $1", f"demo-{body.role}@tomato.live")
     if not row:
         raise AppError(503, "DEMO_NOT_SEEDED", "Demo accounts are still being created. Retry in a few seconds.")
-    return {"token": make_token(row["id"], row["role"]),
+    return {"token": make_token(row["id"], row["role"], demo=True),
             "user": {"id": row["id"], "role": row["role"], "name": row["name"]}}
 
 

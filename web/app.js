@@ -343,7 +343,8 @@ async function rider() {
       <div><div class="panel" id="offer"><p class="muted">No offers yet. Stay online; offers last 30 seconds.</p></div>
         <div class="panel" id="jobs" style="margin-top:12px"></div><div id="err"></div></div>
     </div>`;
-  let pos = session.get("rider_pos") || [12.9716 + (Math.random() - .5) * .02, 77.5946 + (Math.random() - .5) * .02];
+  // Start within ~100 m of Ember & Rice (the demo restaurant) so this rider is usually nearest and gets offers.
+  let pos = session.get("rider_pos") || [12.9776 + (Math.random() - .5) * .0015, 77.5906 + (Math.random() - .5) * .0015];
   let online = false, target = null, heading = 0, jobs = [];
   const map = makeMap($("#rmap"), pos, 14);
   const me = L.marker(pos, { icon: riderIcon() }).addTo(map);

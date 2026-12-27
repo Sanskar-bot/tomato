@@ -29,7 +29,7 @@ def verify(header: str | None, raw: bytes) -> None:
     except ValueError:
         raise AppError(400, "INVALID_SIGNATURE", "X-Signature must look like 't=<unix>,v1=<hex>'.")
     expected = sign(config.PAYMENT_WEBHOOK_SECRET, timestamp, raw)
-    if not hmac.compare_digest(expected, parts.get("v1", "")):
+    if not hmac.compare_digest(expected.encode(), parts.get("v1", "").encode()):  # bytes: non-ASCII input is safe
         raise AppError(400, "INVALID_SIGNATURE", "The signature does not match the body.")
     if abs(time.time() - timestamp) > config.WEBHOOK_MAX_AGE_SECONDS:
         raise AppError(400, "STALE_TIMESTAMP", "The signature timestamp is older than 5 minutes.")
@@ -66,7 +66,7 @@ async def process(request: Request, raw: bytes, signature: str | None) -> dict:
             await conn.execute(
                 """INSERT INTO order_events(order_id, from_status, to_status, actor, reason)
                    VALUES ($1,$2,$2,'payments','payment received')""", order_id, order["status"])
-    await live.publish(cache, order_id, "status", {"order_id": order_id, "status": order["status"], "paid": True})
+    await live.publish(cache, order_id, "status", {"order_id": order_id, "status": order["status"], "paid": True})  # publish() logs, never raises
     return {"received": True, "duplicate": False}
 
 

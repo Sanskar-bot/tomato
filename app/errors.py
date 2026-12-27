@@ -1,3 +1,5 @@
+import asyncpg
+from asyncpg.exceptions import _base as asyncpg_base
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -26,7 +28,17 @@ def install(app):
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
-        return error(request, 422, "VALIDATION_ERROR", "Check the request fields.", exc.errors())
+        # Only type/loc/msg: the raw input can hold NaN, which JSON cannot encode.
+        details = [{"type": e.get("type"), "loc": list(e.get("loc", [])), "msg": e.get("msg")} for e in exc.errors()]
+        return error(request, 422, "VALIDATION_ERROR", "Check the request fields.", details)
+
+    async def bad_value(request, exc):
+        # Values Postgres or the driver cannot store (huge ids, NUL bytes) are the caller's mistake.
+        return error(request, 422, "INVALID_VALUE", "A value in the request is out of range or not allowed.")
+
+    # Two different classes: server-side asyncpg.DataError and the driver-side DataError.
+    app.add_exception_handler(asyncpg.DataError, bad_value)
+    app.add_exception_handler(asyncpg_base.DataError, bad_value)
 
     @app.exception_handler(HTTPException)
     async def http(request, exc):

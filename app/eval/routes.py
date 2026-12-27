@@ -13,8 +13,8 @@ router = APIRouter(prefix="/api/eval", tags=["eval"])
 
 
 class Near(BaseModel):
-    lat: float = Field(ge=-90, le=90)
-    lng: float = Field(ge=-180, le=180)
+    lat: float = Field(ge=-84, le=84)    # room for jitter inside Redis GEO limits
+    lng: float = Field(ge=-179, le=179)
 
 
 class ActorsIn(BaseModel):

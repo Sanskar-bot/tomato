@@ -28,7 +28,7 @@ class ItemIn(BaseModel):
 
 class OrderIn(BaseModel):
     restaurant_id: int = Field(examples=[2])
-    items: list[ItemIn] = Field(min_length=1, examples=[[{"menu_item_id": 1, "quantity": 2}]])
+    items: list[ItemIn] = Field(min_length=1, max_length=100, examples=[[{"menu_item_id": 1, "quantity": 2}]])
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
     address: str | None = Field(default=None, max_length=300)

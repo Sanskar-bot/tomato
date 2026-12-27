@@ -10,7 +10,7 @@ router = APIRouter(prefix="/api/riders", tags=["riders"])
 
 
 class LocationIn(BaseModel):
-    lat: float = Field(ge=-90, le=90, examples=[12.97])
+    lat: float = Field(ge=-85, le=85, examples=[12.97])  # Redis GEO rejects the poles
     lng: float = Field(ge=-180, le=180, examples=[77.59])
     heading: float | None = Field(default=None, ge=0, le=360)
 
@@ -25,7 +25,7 @@ def check_self(user: dict, rider_id: int, allow_admin=True):
 @router.post("/{rider_id}/location")
 async def location(rider_id: int, body: LocationIn, request: Request, user: dict = Depends(current_user)):
     """Send every 5 s. Writes only to Redis (GEOADD + last-seen), never Postgres."""
-    check_self(user, rider_id)
+    check_self(user, rider_id, allow_admin=False)
     return await live.record_ping(request.app.state.redis, rider_id, body.lat, body.lng, body.heading)
 
 

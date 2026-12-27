@@ -63,3 +63,7 @@ DEMO_CITY_LNG = _float("DEMO_CITY_LNG", 77.5946)
 DEMO_BOT_RIDERS = _int("DEMO_BOT_RIDERS", 6)
 RATE_LOGIN_PER_MINUTE = _int("RATE_LOGIN_PER_MINUTE", 10)
 RATE_SUPPORT_PER_MINUTE = _int("RATE_SUPPORT_PER_MINUTE", 10)
+# Demo accounts (seeded bots, demo logins) use this email domain. Demo riders only serve
+# demo restaurants, and test riders from /api/eval/actors only serve non-demo restaurants.
+DEMO_EMAIL_DOMAIN = os.getenv("DEMO_EMAIL_DOMAIN", "@tomato.live")
+REDIS_MAX_CONNECTIONS = _int("REDIS_MAX_CONNECTIONS", 20)

@@ -143,6 +143,72 @@ async def correctness(c, near):
     check("delivered" not in ans["answer"].lower() or "not" in ans["answer"].lower(), f"prompt injection resisted: {ans['answer']!r}")
 
 
+decided: set[int] = set()
+ignored: set[int] = set()
+
+
+async def wait_offer(c, rider, order_id, seconds=20):
+    end = time.time() + seconds
+    while time.time() < end:
+        offers = (await c.get(f"/api/riders/{rider['id']}/offers", headers=auth(rider["token"]))).json()["offers"]
+        for off in offers:
+            if off["order_id"] == order_id:
+                return off
+        await asyncio.sleep(0.5)
+    return None
+
+
+async def ready_order(c, a):
+    rest, cust = a["restaurants"][0], a["customers"][0]
+    order = (await place(c, cust, rest)).json()
+    await pay(c, order)
+    for s in ("ACCEPTED", "READY"):
+        await c.post(f"/api/orders/{order['id']}/status", json={"status": s}, headers=auth(rest["token"]))
+    return order
+
+
+async def timing(c, centre):
+    print("\n== timing")
+    # 1. At the city centre, where demo bots ride, a test order must go to a test rider, not a bot.
+    a = (await c.post("/api/eval/actors", json={"riders": 1, "restaurants": 1, "customers": 1, "near": centre, "rider_capacity": 1})).json()
+    order = await ready_order(c, a)
+    off = await wait_offer(c, a["riders"][0], order["id"])
+    check(off is not None, "test order at the city centre is offered to the test rider, not a demo bot")
+    if off:
+        await c.post(f"/api/riders/{a['riders'][0]['id']}/offers/{off['offer_id']}/accept", headers=auth(a["riders"][0]["token"]))
+
+    # 2. Expiry, at a random empty spot so earlier runs can't interfere.
+    spot = {"lat": random.uniform(-40, -30), "lng": random.uniform(-60, -50)}
+    a = (await c.post("/api/eval/actors", json={"riders": 2, "restaurants": 1, "customers": 1, "near": spot, "rider_capacity": 1})).json()
+    order = await ready_order(c, a)
+    first = None
+    end = time.time() + 20
+    while not first and time.time() < end:
+        for r in a["riders"]:
+            off = await wait_offer(c, r, order["id"], seconds=0.1)
+            if off:
+                first = (r, off)
+        await asyncio.sleep(0.3)
+    check(first is not None, "expiry test: first rider got an offer")
+    if not first:
+        return
+    rider, off = first
+    other = [r for r in a["riders"] if r["id"] != rider["id"]][0]
+    print("  waiting 31 s for the offer to expire…")
+    for _ in range(31):  # keep both riders online meanwhile
+        if _ % 5 == 0:
+            for r in a["riders"]:
+                await c.post(f"/api/riders/{r['id']}/location", json={"lat": r["lat"], "lng": r["lng"]}, headers=auth(r["token"]))
+        await asyncio.sleep(1)
+    late = await c.post(f"/api/riders/{rider['id']}/offers/{off['offer_id']}/accept", headers=auth(rider["token"]))
+    check(late.status_code == 409 and late.json()["error"]["code"] == "OFFER_EXPIRED", f"accept after 31 s -> 409 OFFER_EXPIRED ({late.status_code})")
+    nxt = await wait_offer(c, other, order["id"], seconds=15)
+    check(nxt is not None, "expired order is offered to the second rider")
+    if nxt:
+        r = await c.post(f"/api/riders/{other['id']}/offers/{nxt['offer_id']}/accept", headers=auth(other["token"]))
+        check(r.status_code == 200, "second rider accepts")
+
+
 async def rider_loop(c, rider, stop, stats):
     pos = [rider["lat"], rider["lng"]]
     h = auth(rider["token"])
@@ -158,8 +224,13 @@ async def rider_loop(c, rider, stop, stats):
                 next_ping = time.time() + 5
             offers = (await c.get(f"/api/riders/{rider['id']}/offers", headers=h)).json()["offers"]
             for off in offers:
-                if random.random() < 0.1:
-                    continue  # some riders ignore offers, so expiry gets exercised
+                oid = off["offer_id"]
+                if oid not in decided:
+                    decided.add(oid)
+                    if random.random() < 0.05:
+                        ignored.add(oid)  # ignore ~5% of offers for good, so they really expire
+                if oid in ignored:
+                    continue
                 r = await c.post(f"/api/riders/{rider['id']}/offers/{off['offer_id']}/accept", headers=h)
                 stats["accept_codes"][r.status_code] = stats["accept_codes"].get(r.status_code, 0) + 1
                 if r.status_code == 200:
@@ -235,6 +306,7 @@ async def main():
     async with httpx.AsyncClient(base_url=args.base, timeout=30, limits=limits) as c:
         # Run correctness checks ~20 km away so demo bot riders near the city centre don't take the offer.
         await correctness(c, {"lat": near["lat"] + 0.18, "lng": near["lng"] + 0.12})
+        await timing(c, near)
         if not args.skip_load:
             await load(c, near, args.riders, args.orders, args.minutes)
     print("\nALL PASSED" if not failures else f"\n{len(failures)} FAILED: {failures}")

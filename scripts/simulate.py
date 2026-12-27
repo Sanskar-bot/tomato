@@ -194,14 +194,20 @@ async def load(c, near, n_riders, n_orders, minutes):
             t0 = time.perf_counter()
             await c.post(f"/api/orders/{order['id']}/status", json={"status": s}, headers=auth(rest["token"]))
             stats["ready_ms"].append((time.perf_counter() - t0) * 1000)
-        return order["id"]
+        return order["id"], rest["token"]
 
-    order_ids = await asyncio.gather(*(one_order(i) for i in range(n_orders)))
+    placed = await asyncio.gather(*(one_order(i) for i in range(n_orders)))
+
+    async def delivered_count():
+        # Ask the server, not our own counter: demo bot riders may deliver some orders too.
+        res = await asyncio.gather(*(c.get(f"/api/orders/{oid}", headers=auth(tok)) for oid, tok in placed))
+        return sum(r.json().get("status") == "DELIVERED" for r in res)
     deadline = time.time() + minutes * 60
     while time.time() < deadline:
         safety = (await c.get("/api/ops/safety")).json()["counts"]
-        print(f"  delivered={stats['delivered']}/{n_orders} accepts={stats['accept_codes']} safety={safety}")
-        if stats["delivered"] >= n_orders:
+        done = await delivered_count()
+        print(f"  delivered={done}/{n_orders} accepts={stats['accept_codes']} safety={safety}")
+        if done >= n_orders:
             break
         await asyncio.sleep(10)
     stop.set()
@@ -212,7 +218,8 @@ async def load(c, near, n_riders, n_orders, minutes):
     safety = (await c.get("/api/ops/safety")).json()["counts"]
     check(safety["double_assignments"] == 0 and safety["orders_rider_mismatch"] == 0, f"zero double assignments {safety}")
     check(safety["riders_over_capacity"] == 0, "no rider over capacity")
-    check(stats["delivered"] == n_orders, f"every order delivered ({stats['delivered']}/{n_orders}); none dropped")
+    done = await delivered_count()
+    check(done == n_orders, f"every order delivered ({done}/{n_orders}); none dropped")
 
 
 async def main():
@@ -226,7 +233,8 @@ async def main():
     near = {"lat": 12.9716, "lng": 77.5946}
     limits = httpx.Limits(max_connections=200)
     async with httpx.AsyncClient(base_url=args.base, timeout=30, limits=limits) as c:
-        await correctness(c, near)
+        # Run correctness checks ~20 km away so demo bot riders near the city centre don't take the offer.
+        await correctness(c, {"lat": near["lat"] + 0.18, "lng": near["lng"] + 0.12})
         if not args.skip_load:
             await load(c, near, args.riders, args.orders, args.minutes)
     print("\nALL PASSED" if not failures else f"\n{len(failures)} FAILED: {failures}")

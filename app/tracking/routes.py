@@ -14,6 +14,7 @@ from app import config
 from app.auth.security import current_user, decode_token, make_token
 from app.errors import AppError
 from app.orders import service
+from app.tracking import hub as hub_module
 from app.tracking import live
 
 router = APIRouter(tags=["tracking"])
@@ -60,25 +61,25 @@ async def track(order_id: int, request: Request, token: str | None = None):
         async with pool.acquire() as conn:
             await service.load_order(conn, order_id, user, with_items=False)
 
+    hub = request.app.state.hub
+
     async def stream():
-        pubsub = cache.pubsub()
-        await pubsub.subscribe(live.channel(order_id))  # subscribe first so nothing is missed
+        queue = hub.join(order_id)  # join BEFORE loading the snapshot so no event is missed
         try:
             yield "retry: 3000\n\n"
             yield sse("snapshot", await snapshot(pool, cache, order_id))
-            last_beat = time.time()
             while not await request.is_disconnected():
-                msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
-                if msg and msg.get("type") == "message":
-                    payload = json.loads(msg["data"])
-                    yield sse(payload["event"], payload["data"])
-                if time.time() - last_beat >= config.SSE_HEARTBEAT_SECONDS:
+                try:
+                    payload = await asyncio.wait_for(queue.get(), timeout=config.SSE_HEARTBEAT_SECONDS)
+                except asyncio.TimeoutError:
                     yield sse("heartbeat", {"at": time.time()})
-                    last_beat = time.time()
-                await asyncio.sleep(0)
+                    continue
+                if payload["event"] == hub_module.RESYNC["event"]:
+                    yield sse("snapshot", await snapshot(pool, cache, order_id))
+                else:
+                    yield sse(payload["event"], payload["data"])
         finally:
-            await pubsub.unsubscribe()
-            await pubsub.aclose()
+            hub.leave(order_id, queue)
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

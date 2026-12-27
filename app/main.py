@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -14,6 +15,7 @@ from app.orders.routes import router as orders_router
 from app.payments.routes import router as payments_router
 from app.riders.routes import router as riders_router
 from app.support.routes import router as support_router
+from app.tracking.hub import Hub
 from app.tracking.routes import router as tracking_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -25,9 +27,12 @@ WEB = Path(__file__).resolve().parent.parent / "web"
 async def lifespan(app):
     app.state.pool, app.state.redis = await db.connect()
     await db.migrate(app.state.pool)
+    app.state.hub = Hub(app.state.redis)
+    hub_task = asyncio.create_task(app.state.hub.run())
     yield
+    hub_task.cancel()
     await app.state.pool.close()
-    await app.state.redis.aclose()
+    await app.state.redis.aclose(close_connection_pool=True)
 
 
 app = FastAPI(title="Tomato Live", version="1.0",

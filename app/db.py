@@ -16,7 +16,10 @@ async def _init(conn):
 
 async def connect():
     pool = await asyncpg.create_pool(config.DATABASE_URL, min_size=2, max_size=20, init=_init)
-    cache = redis.from_url(config.REDIS_URL, decode_responses=True)
+    # A blocking pool caps connections (Render free Key Value allows 50); callers wait instead of failing.
+    redis_pool = redis.BlockingConnectionPool.from_url(
+        config.REDIS_URL, max_connections=config.REDIS_MAX_CONNECTIONS, timeout=20, decode_responses=True)
+    cache = redis.Redis(connection_pool=redis_pool)
     return pool, cache
 
 

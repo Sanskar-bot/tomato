@@ -1,0 +1,32 @@
+# Render Blueprint: one web service (API + dispatch worker via start.sh), Postgres, and Redis (Key Value).
+services:
+  - type: web
+    name: tomato-live
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: {name: tomato-db, property: connectionString}
+      - key: REDIS_URL
+        fromService: {type: keyvalue, name: tomato-redis, property: connectionString}
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false   # set to the deployed test secret in the Render dashboard
+      - key: EVAL_MODE
+        value: "true"
+      - key: DEMO_MODE
+        value: "true"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+  - type: keyvalue
+    name: tomato-redis
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+databases:
+  - name: tomato-db
+    plan: free

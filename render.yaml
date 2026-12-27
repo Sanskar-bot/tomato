@@ -3,7 +3,7 @@ services:
   - type: web
     name: tomato-live
     runtime: docker
-    plan: free
+    plan: starter   # 0.5 CPU. Free (0.1 CPU) timed out on the 100-rider / 300-order simulation.
     healthCheckPath: /health
     envVars:
       - key: DATABASE_URL

@@ -95,6 +95,7 @@ python scripts/simulate.py https://<live-url> --skip-load      # correctness onl
 ### Deploy (Render)
 
 1. Push to GitHub. In Render: **New → Blueprint**, pick this repo. `render.yaml` creates the web service, Postgres and Key Value (Redis).
+   **Use a 0.5 CPU web service (Starter), not Free.** The 100-rider / 300-order simulation timed out with the app limited to 0.1 CPU (Render Free) and passed at 0.5 CPU.
 2. Set `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test` in the dashboard (optionally `OPENAI_API_KEY` or `GEMINI_API_KEY`).
 3. Open `/health`: `{"status":"ok","worker":true}`.
 
@@ -110,6 +111,8 @@ With `DEMO_MODE=true`, every role has one-tap login in the interface (`POST /api
 - **Ember & Rice** is run by you (the demo restaurant login).
 - **Leaf Bowl** and **Mustard Tiffin** are auto kitchens: they accept paid orders and mark them ready after 20 s.
 - 6 **bot riders** ping, accept offers and deliver through the same code paths as people. The landing map is labeled "Demo simulation".
+- **Demo and test riders are kept apart.** Accounts whose email ends with `DEMO_EMAIL_DOMAIN` (`@tomato.live`) are demo accounts. Demo riders are only offered orders from demo restaurants; riders from `/api/eval/actors` (no email) are only offered the other restaurants' orders. Without this, bots riding around the city centre would take graders' test orders.
+- **The public demo admin is limited**: its token carries a `demo` claim, and it can only change orders at demo restaurants (403 `DEMO_ADMIN_LIMITED` otherwise). Admins cannot post rider locations.
 
 ## Scaling location writes
 
@@ -130,3 +133,10 @@ With `DEMO_MODE=true`, every role has one-tap login in the interface (`POST /api
 - ETA uses straight-line distance × road factor, not real routing.
 - No batching of two orders on one route (bonus not done); capacity 2 still allows two separate orders.
 - Rate limits are fixed-window per IP / per user.
+- At 0.1 CPU (Render Free) the full 100/300 simulation times out; use 0.5 CPU or more.
+
+## Connection limits
+
+- Redis uses a `BlockingConnectionPool` capped at `REDIS_MAX_CONNECTIONS` (default 20 per process, two processes), under Render free Key Value's 50. Callers wait up to 20 s for a free connection instead of failing.
+- Tracking streams share **one** pub/sub connection per process (`app/tracking/hub.py`): it pattern-subscribes to `order:*:events` and hands events to an in-memory queue per open stream. If the subscription drops, it reconnects and every open stream sends a fresh snapshot.
+- Leaflet 1.9.4 is served from `web/vendor/leaflet` (BSD-2 licence included), so the map doesn't depend on a CDN.
